@@ -1,68 +1,108 @@
-# Golf Club Enquiry Follow-Up
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Rai09Tejas/Automatic-Enquiry-Follow-up/main/docs/architecture.svg" width="100%" alt="Club Enquiry Follow-Up architecture" />
+</p>
 
-This is a small enquiry form for membership, society days, and events. Visitors submit an enquiry, and staff can view enquiries, mark them as contacted, and see which new enquiries need a follow-up.
+# Club Enquiry Follow-Up
 
-## Running it locally
+**A small full-stack workflow for collecting enquiries and helping staff follow up at the right time.**
 
-You need Go 1.22+ and Node.js.
+[Source code](https://github.com/Rai09Tejas/Automatic-Enquiry-Follow-up) · [Watch the walkthrough](https://github.com/user-attachments/assets/4a454bed-f1e8-4e28-9dce-7ad24be74563)
 
-Build the React client:
+> **Project type:** functional prototype / full-stack workflow  
+> **Stack:** Go 1.22 · net/http · SQLite · React · Vite
 
-```bash
+## The workflow
+
+A visitor submits an enquiry for a membership, society day or event. A staff member opens the staff view, reviews new enquiries and marks an item as contacted. New enquiries older than 48 hours are highlighted as needing follow-up.
+
+The focus is a complete vertical slice: browser form, HTTP contract, validation, persistence, and a small staff workflow.
+
+## System shape
+
+- **React + Vite** provide the public enquiry form and staff interface.
+- **Go net/http** serves the built client and exposes the JSON API.
+- **SQLite** stores the enquiry record and its current contact status.
+- **Follow-up due** is derived when the list is requested: an enquiry is due when its status is `New` and its creation time is more than 48 hours old.
+
+## Key design decisions
+
+### Derive time-based state instead of persisting it
+
+The `follow_up_due` value is calculated from `created_at` and `status` while enquiries are listed. That avoids maintaining a separate flag that could become stale when time passes or an enquiry is marked as contacted.
+
+### Keep the deployment footprint small
+
+The Go service uses SQLite and can serve the compiled React client. There is no separate database service to provision for a local demo. The Vite development server proxies `/api` calls to `http://localhost:8080`.
+
+### Validate at the API boundary
+
+The create handler trims submitted values, checks required fields and restricts enquiry types to the supported set. Database writes use parameterised SQL statements.
+
+## API surface
+
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/api/enquiries` | Validate and create an enquiry |
+| `GET` | `/api/enquiries` | List enquiries and calculate follow-up status |
+| `GET` | `/api/enquiry/{id}` | Retrieve one enquiry |
+| `PATCH` | `/api/enquiries/{id}` | Mark an enquiry as contacted |
+| `POST` | `/api/enquiries/{id}/backdate` | Development helper for demonstrating the 48-hour rule |
+
+The backdate route is a demo/testing helper. It must be removed or protected before any public deployment.
+
+## Run locally
+
+Requirements: Go 1.22+ and Node.js.
+
+### Build and run the React client
+
+~~~~sh
 cd client
 npm install
 npm run build
-```
+npm run dev
+~~~~
 
-Run `npm run dev` inside `client/` and use the URL it displays.
+The Vite server prints its local URL. API requests under `/api` are proxied to `http://localhost:8080`.
 
-------------------
+### Run the Go service
 
-Run the Go server:
+In a second terminal:
 
-```bash
-cd ../server
+~~~~sh
+cd server
 go run .
-```
+~~~~
 
-Open [http://localhost:8080](http://localhost:8080). The staff page is at `/staff`. The SQLite database is created in `server/enquiries.db`.
+Open `http://localhost:8080` for the built client and `http://localhost:8080/staff` for the staff view. The SQLite database is created as `server/enquiries.db` when the service is run from the `server` directory.
 
+## Code tour
 
-## Main decisions
+| Concern | File |
+|---|---|
+| Server bootstrap and static client hosting | [server/main.go](server/main.go) |
+| HTTP routes, validation and status transition | [server/handlers.go](server/handlers.go) |
+| SQLite schema and follow-up calculation | [server/db.go](server/db.go) |
+| Public form and staff interface | [client/src/main.jsx](client/src/main.jsx) |
+| API proxy during frontend development | [client/vite.config.js](client/vite.config.js) |
 
-- React and Vite to keep the client simple and easy to edit.
-- Go provides the API and serves the built client.
-- SQLite keeps setup small, now there is no separate database server.
-- New enquiries older than 48 hours are marked as due for follow-up when they are listed, this is calculated real-time rather than stored.
-- Confirmation emails are currently logged in the console in the server terminal instead of being sent.
+## Current limitations — important
 
-## Adding it to an existing club website
+This is a prototype, not a production-ready enquiry system. The repository currently has these gaps:
 
-- The club’s web person would normally deploy this app separately, for example on a small hosting service or the club’s existing server. They would build the React client, run the Go server, and give it a public address such as `enquiries.clubname.co.uk`.
+- **No staff authentication or authorisation.** The staff page and its API routes are not protected.
+- **Email is not sent.** The confirmation action is currently logged to the Go server console.
+- **The backdate endpoint is exposed.** It is intended only as a development/demo helper and must be removed or access-controlled before deployment.
+- **No spam protection or rate limiting.**
+- **No automated tests are currently committed** for validation or the 48-hour rule.
+- **SQLite is local-file persistence.** Production deployment would need a backup and operational plan.
 
-They could then add a clear “Make an enquiry” button to the club website that links to that address. If the hosting setup supports it, they could also place the form inside a page using an iframe. A link is usually simpler and more reliable for WordPress or Wix, while an iframe keeps visitors visually closer to the main website.
+The difference between a working demo and a safe production service matters, so these boundaries are explicit.
 
-- The form should use the club’s logo, colours, font choices, and wording. Its layout is already deliberately simple, and the web person could adjust the React stylesheet to match the club’s design. The form should be checked on a phone before launch, if it is dynamic or not.
+## Next engineering steps
 
-- For enquirers, only the necessary fields should be requested: name, email, enquiry type, and message. To reduce spam, the live version should add a CAPTCHA, server-side validation, rate limiting, and possibly email verification. Staff pages should also require a proper login before the app is used publicly.
-
-- If the club redesigns its website later, the form does not need to be rebuilt from scratch. The web person can update the client colours, logo, spacing, and wording, then rebuild and redeploy it. If the form remains at the same public address, the button or link on the redesigned website should continue to work. An iframe may need its width and height checked again after a redesign, which is another reason a normal link is often preferable.
-
-## What I would build next
-
-- Staff login and permissions (with role-based access control).
-- Real confirmation emails (maybe with Go's builtin lib net/smtp) with send and failure tracking.
-- Spam protection and rate limiting.
-- Search and filters for staff (by name, type of enquiry, created date, status and followup due status).
-- Automated tests for validation and the 48-hour follow-up rule.
-- A production database and backups instead of a local SQLite file.
-- Better UI😄
-
-## AI tools used
-
-OpenAI Codex was used as a coding assistant. It helped reorganise the project into separate client and server folders, simplify the Go code, update the server setup, run build checks, and paraphrase this documentation. 
-
-## Demo
-
-https://github.com/user-attachments/assets/4a454bed-f1e8-4e28-9dce-7ad24be74563
-
+1. Add staff authentication, authorisation and audit history.
+2. Remove the development backdate route from production builds.
+3. Implement email delivery with retry and failure tracking.
+4. Add tests around validation, status transitions and the 48-hour boundary.
+5. Add spam controls, rate limiting, database backups and deployment configuration.
